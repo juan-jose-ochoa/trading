@@ -305,24 +305,46 @@ public:
                 // Check if order already exists at this price
                 bool exists = false;
                 ENUM_ORDER_TYPE stopType = (dir == DIR_BUY) ? ORDER_TYPE_BUY_STOP : ORDER_TYPE_SELL_STOP;
+                int totalOrders = OrdersTotal();
 
-                for (i = OrdersTotal() - 1; i >= 0; i--) {
+                PrintFormat("[PENDING] %s: Calculated target price=%.5f, OrdersTotal=%d",
+                            (dir == DIR_BUY) ? "BUY" : "SELL", price, totalOrders);
+
+                for (i = totalOrders - 1; i >= 0; i--) {
                     ulong ticket = OrderGetTicket(i);
-                    if (!OrderSelect(ticket)) continue;
-                    if (OrderGetString(ORDER_SYMBOL) != _Symbol) continue;
-                    if (OrderGetInteger(ORDER_MAGIC) != m_config.magicNumber) continue;
-                    if (OrderGetInteger(ORDER_TYPE) != stopType) continue;
+                    if (ticket == 0) {
+                        PrintFormat("[PENDING] Skipped: ticket=0 at index %d", i);
+                        continue;
+                    }
+
+                    string orderSymbol = OrderGetString(ORDER_SYMBOL);
+                    long orderMagic = OrderGetInteger(ORDER_MAGIC);
+                    long orderType = OrderGetInteger(ORDER_TYPE);
+
+                    if (orderSymbol != _Symbol) continue;
+                    if (orderMagic != m_config.magicNumber) continue;
+                    if (orderType != stopType) continue;
 
                     double orderPrice = OrderGetDouble(ORDER_PRICE_OPEN);
-                    if (MathAbs(priceToPips(orderPrice - price)) < RETRACE_BUFFER_PIPS) {
+                    double buffer = config.takeProfitPips * 0.1;  // 10% of spacing
+                    double priceDiff = MathAbs(priceToPips(orderPrice - price));
+
+                    PrintFormat("[PENDING] Found order #%I64u: price=%.5f, diff=%.0f pips, buffer=%.0f pips",
+                                ticket, orderPrice, priceDiff, buffer);
+
+                    if (priceDiff < buffer) {
                         exists = true;
+                        PrintFormat("[PENDING] DUPLICATE detected - skipping placement");
                         break;
                     }
                 }
 
                 if (!exists) {
                     double lots = m_executor.GetLotSize(config.risk);
+                    PrintFormat("[PENDING] No duplicate - placing order at %.5f", price);
                     m_executor.PlacePendingOrder(dir, price, lots);
+                } else {
+                    PrintFormat("[PENDING] Duplicate exists - NOT placing");
                 }
             }
         }
