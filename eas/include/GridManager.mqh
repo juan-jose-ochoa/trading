@@ -218,24 +218,45 @@ private:
     //| Check if should place pending orders                              |
     //+------------------------------------------------------------------+
     bool ShouldPlacePendingOrder(Direction dir, const GridState &state, const GridConfig &config, double &outPrice) {
-        if (state.lowerPrice == 0 || state.higherPrice == 0) return false;
+        if (state.lowerPrice == 0 || state.higherPrice == 0) {
+            PrintFormat("[PENDING-DEBUG] %s: No reference prices (lower=%.5f, higher=%.5f)",
+                        (dir == DIR_BUY) ? "BUY" : "SELL", state.lowerPrice, state.higherPrice);
+            return false;
+        }
 
+        // Use the price that matters for validation:
+        // SELL STOP validates against BID (must be below BID)
+        // BUY STOP validates against ASK (must be above ASK)
         double currentPrice = (dir == DIR_BUY) ?
-            SymbolInfoDouble(_Symbol, SYMBOL_BID) :
-            SymbolInfoDouble(_Symbol, SYMBOL_ASK);
+            SymbolInfoDouble(_Symbol, SYMBOL_ASK) :
+            SymbolInfoDouble(_Symbol, SYMBOL_BID);
 
+        // For SELL: use higherPrice, place orders BELOW current price as price rises
+        // For BUY: use lowerPrice, place orders ABOVE current price as price falls
         double referencePrice = (dir == DIR_BUY) ? state.lowerPrice : state.higherPrice;
         double distance = (dir == DIR_BUY) ?
             priceToPips(referencePrice - currentPrice) :
             priceToPips(currentPrice - referencePrice);
 
+        PrintFormat("[PENDING-DEBUG] %s: current=%.5f, ref=%.5f, distance=%.0f pips",
+                    (dir == DIR_BUY) ? "BUY" : "SELL", currentPrice, referencePrice, distance);
+
         if (distance > 0) {
             int times = (int)(distance / config.takeProfitPips);
             double mod = MathMod(distance, config.takeProfitPips);
 
+            PrintFormat("[PENDING-DEBUG] %s: times=%d, mod=%.0f, RETRACE_BUFFER=%d",
+                        (dir == DIR_BUY) ? "BUY" : "SELL", times, mod, RETRACE_BUFFER_PIPS);
+
+            // Need extra distance (mod) to ensure STOP order will be valid
+            // For SELL: price must be above the SELL STOP level
+            // For BUY: price must be below the BUY STOP level
             if (times >= 1 && mod > RETRACE_BUFFER_PIPS) {
+                // Calculate level between reference and current price
+                // SELL STOP: place at grid level (reference + spacing), below current price
+                // BUY STOP: place at adjusted level (reference - spacing + mod), above current price
                 outPrice = (dir == DIR_BUY) ?
-                    NormalizeDouble(referencePrice - pipsToPrice(config.takeProfitPips * times), _Digits) :
+                    NormalizeDouble(referencePrice - pipsToPrice(config.takeProfitPips * times) + pipsToPrice(mod), _Digits) :
                     NormalizeDouble(referencePrice + pipsToPrice(config.takeProfitPips * times), _Digits);
                 return true;
             }
@@ -293,6 +314,13 @@ public:
         }
 
         // Open new positions if needed
+        PrintFormat("[GRID] %s: canTrade=%s, positions=%d, pending=%d, trade=%s",
+                    (dir == DIR_BUY) ? "BUY" : "SELL",
+                    canTrade ? "TRUE" : "FALSE",
+                    state.positions,
+                    state.pendingOrders,
+                    EnumToString(trend.trade));
+
         if (canTrade) {
             double price = 0;
             if (ShouldOpenNewPosition(dir, state, config, trend, price)) {
@@ -300,7 +328,7 @@ public:
                 m_executor.OpenPosition(dir, lots);
             }
 
-            // Place pending orders
+            // Place pending orders (with volatility filter)
             if (ShouldPlacePendingOrder(dir, state, config, price)) {
                 // Check if order already exists at this price
                 bool exists = false;
@@ -326,13 +354,16 @@ public:
                     if (orderType != stopType) continue;
 
                     double orderPrice = OrderGetDouble(ORDER_PRICE_OPEN);
-                    double buffer = config.takeProfitPips * 0.1;  // 10% of spacing
                     double priceDiff = MathAbs(priceToPips(orderPrice - price));
+
+                    // Buffer should be the block size plus small margin for adjustments
+                    // Target=20.87, adjusted=20.82 → diff=5001 pips ≈ takeProfitPips
+                    double buffer = config.takeProfitPips * 1.05;  // 5% margin for rounding/adjustments
 
                     PrintFormat("[PENDING] Found order #%I64u: price=%.5f, diff=%.0f pips, buffer=%.0f pips",
                                 ticket, orderPrice, priceDiff, buffer);
 
-                    if (priceDiff < buffer) {
+                    if (priceDiff <= buffer) {
                         exists = true;
                         PrintFormat("[PENDING] DUPLICATE detected - skipping placement");
                         break;

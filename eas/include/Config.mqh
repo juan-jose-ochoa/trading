@@ -63,7 +63,7 @@ const double VOLATILITY_SLOPE_THRESHOLD = 450.0;
 const double STDDEV_VOLATILITY_THRESHOLD = 0.20;
 const int RETRACE_BUFFER_PIPS = 20;
 const int BID_HISTORY_SIZE = 200;
-const int INFO_BOX_SIZE = 40;
+const int INFO_BOX_SIZE = 20;
 
 //+------------------------------------------------------------------+
 //| Configuration Structures                                          |

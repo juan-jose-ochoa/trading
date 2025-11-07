@@ -22,8 +22,8 @@ input int                                MagicNumber = 1024256;
 input int                              MaPeriodsSlow = 160;
 input int                              MaPeriodsFast = 26;
 input ENUM_TIMEFRAMES                    MaTimeFrame = PERIOD_M30;
-input int                      TrandingSlopeTrending = 15;
-input int                         TrandingSlopeEnter = 9;
+input int                      TrandingSlopeTrending = 300;
+input int                         TrandingSlopeEnter = 180;
 input double                             RetracePips = 500;
 input bool                   CloseSkipLessProfitable = true;
 
@@ -35,7 +35,7 @@ input int                           BuyMaxHeightPips = 30000;
 input int                            BuyMaxWidthDays = 21;
 input CloseMethod               BuyProfitCloseMethod = CM_AVERAGE;
 input bool                       BuyFilterVolatility = true;
-input bool                 BuyAsk50PctMoreOnTrending = false;
+input bool                 BuyAsk50PctMoreOnTrending = true;
 input bool                             BuyReduceSize = true;
 
 input group "=== SELL GRID ==="
@@ -46,7 +46,7 @@ input int                          SellMaxHeightPips = 30000;
 input int                           SellMaxWidthDays = 21;
 input CloseMethod              SellProfitCloseMethod = CM_AVERAGE;
 input bool                      SellFilterVolatility = true;
-input bool                SellAsk50PctMoreOnTrending = false;
+input bool                SellAsk50PctMoreOnTrending = true;
 input bool                            SellReduceSize = true;
 
 input group "=== TRENDING ==="
@@ -74,7 +74,7 @@ CGridManager*           g_gridManager = NULL;
 CTrendingManager*       g_trendingManager = NULL;
 
 string                  g_customComment;
-string                  g_infoLabels[40];  // INFO_BOX_SIZE
+string                  g_infoLabels[20];  // INFO_BOX_SIZE
 
 //+------------------------------------------------------------------+
 //| Expert initialization function                                     |
@@ -322,7 +322,7 @@ void InitializeInfoBox() {
         ObjectCreate(0, g_infoLabels[i], OBJ_LABEL, 0, 0, 0);
         ObjectSetInteger(0, g_infoLabels[i], OBJPROP_CORNER, CORNER_RIGHT_UPPER);
         ObjectSetInteger(0, g_infoLabels[i], OBJPROP_XDISTANCE, 300);
-        ObjectSetInteger(0, g_infoLabels[i], OBJPROP_YDISTANCE, 20 + 12*i);
+        ObjectSetInteger(0, g_infoLabels[i], OBJPROP_YDISTANCE, 20 + 18*i);
         ObjectSetInteger(0, g_infoLabels[i], OBJPROP_COLOR, clrWhite);
         ObjectSetInteger(0, g_infoLabels[i], OBJPROP_FONTSIZE, 8);
         ObjectSetString(0, g_infoLabels[i], OBJPROP_FONT, "Consolas");

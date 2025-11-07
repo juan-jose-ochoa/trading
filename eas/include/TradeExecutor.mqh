@@ -96,16 +96,21 @@ public:
         int stopsLevel = (int)SymbolInfoInteger(_Symbol, SYMBOL_TRADE_STOPS_LEVEL);
         double minDistance = stopsLevel * _Point;
 
-        // Validate price distance
-        if(dir == DIR_BUY) {
-            // Buy Stop must be above Ask
-            if(price < ask + minDistance) {
-                price = NormalizeDouble(ask + minDistance, _Digits);
-            }
-        } else {
-            // Sell Stop must be below Bid
-            if(price > bid - minDistance) {
-                price = NormalizeDouble(bid - minDistance, _Digits);
+        // Only validate distance if broker requires it (stopsLevel > 0)
+        // Do NOT adjust price, just validate - let GridManager handle retry
+        if(stopsLevel > 0) {
+            if(dir == DIR_BUY) {
+                // Buy Stop must be above Ask
+                if(price < ask + minDistance) {
+                    Print("BUY STOP price too close: ", price, " must be >= ", ask + minDistance);
+                    return false;  // Reject, don't adjust
+                }
+            } else {
+                // Sell Stop must be below Bid
+                if(price > bid - minDistance) {
+                    Print("SELL STOP price too close: ", price, " must be <= ", bid - minDistance);
+                    return false;  // Reject, don't adjust
+                }
             }
         }
 
