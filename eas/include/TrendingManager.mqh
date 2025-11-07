@@ -100,13 +100,11 @@ public:
             trend.signal = SIDE;
         }
 
-        // Determine trade direction (COUNTER-TREND strategy)
-        // When MA detects uptrend, price already moved up → probability of retracement is HIGH
-        // Therefore: uptrend → SELL (counter-trend), downtrend → BUY (counter-trend)
+        // Determine trade direction (WITH-TREND strategy)
         if (trend.slopeSlow > m_config.trendingSlopeTrending) {
-            trend.trade = TRADE_SELL;  // Uptrend detected → Open SELL grid to catch retracement
+            trend.trade = TRADE_BUY;   // Uptrend → Open BUY grid
         } else if (trend.slopeSlow < -m_config.trendingSlopeTrending) {
-            trend.trade = TRADE_BUY;   // Downtrend detected → Open BUY grid to catch bounce
+            trend.trade = TRADE_SELL;  // Downtrend → Open SELL grid
         } else {
             trend.trade = TRADE_BOTH;  // Sideways → Allow both directions
         }
