@@ -180,10 +180,10 @@ private:
             SymbolInfoDouble(_Symbol, SYMBOL_BID) :
             SymbolInfoDouble(_Symbol, SYMBOL_ASK);
 
-        // First position
+        // First position - use trend.trade which already has counter-trend logic
         if (state.positions == 0) {
-            if ((dir == DIR_BUY && trend.slopeSlow > 0) ||
-                (dir == DIR_SELL && trend.slopeSlow < 0)) {
+            Trade requiredTrade = (dir == DIR_BUY) ? TRADE_BUY : TRADE_SELL;
+            if (trend.trade == requiredTrade || trend.trade == TRADE_BOTH) {
                 outPrice = currentPrice;
                 return true;
             }
