@@ -76,20 +76,25 @@ class GridConfig {
 public:
     bool              enabled;
     Risk              risk;
-    double            takeProfitPips;
-    int               maxHeightPips;
-    int               maxWidthDays;
+    double            rowPrice;          // Grid spacing in currency units (e.g., 0.05 MXN)
+    int               maxRows;           // Maximum grid height in rows (e.g., 6)
+    int               maxDays;           // Maximum grid age in days
     CloseMethod       profitCloseMethod;
     bool              filterVolatility;
     bool              ask50PctMoreOnTrending;
     bool              reduceSize;
 
+    // Computed fields (backward compatibility)
+    double            takeProfitPips;    // = rowPrice / _Point
+    int               maxHeightPips;     // = rowPrice * maxRows / _Point
+    int               maxWidthDays;      // = maxDays (alias)
+
     void Init(
         bool _enabled,
         Risk _risk,
-        double _takeProfitPips,
-        int _maxHeightPips,
-        int _maxWidthDays,
+        double _rowPrice,
+        int _maxRows,
+        int _maxDays,
         CloseMethod _profitCloseMethod,
         bool _filterVolatility,
         bool _ask50PctMoreOnTrending,
@@ -97,13 +102,18 @@ public:
     ) {
         enabled = _enabled;
         risk = _risk;
-        takeProfitPips = _takeProfitPips;
-        maxHeightPips = _maxHeightPips;
-        maxWidthDays = _maxWidthDays;
+        rowPrice = _rowPrice;
+        maxRows = _maxRows;
+        maxDays = _maxDays;
         profitCloseMethod = _profitCloseMethod;
         filterVolatility = _filterVolatility;
         ask50PctMoreOnTrending = _ask50PctMoreOnTrending;
         reduceSize = _reduceSize;
+
+        // Convert to pips for existing logic
+        takeProfitPips = _rowPrice / _Point;
+        maxHeightPips = (int)(_rowPrice * _maxRows / _Point);
+        maxWidthDays = _maxDays;  // Alias
     }
 };
 

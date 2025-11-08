@@ -30,9 +30,9 @@ input bool                   CloseSkipLessProfitable = true;
 input group "=== BUY GRID ==="
 input bool                                BuyEnabled = true;
 input Risk                                   BuyRisk = LOW;
-input double                       BuyTakeProfitPips = 5000; 
-input int                           BuyMaxHeightPips = 30000; 
-input int                            BuyMaxWidthDays = 21; 
+input double                           BuyRowPrice = 0.05;     // Grid spacing (MXN: 0.03, 0.05, etc.)
+input int                              BuyMaxRows = 6;         // Max grid height (1-7 rows)
+input int                              BuyMaxDays = 21;        // Max grid age in days
 input CloseMethod               BuyProfitCloseMethod = CM_AVERAGE;
 input bool                       BuyFilterVolatility = true;
 input bool                 BuyAsk50PctMoreOnTrending = true;
@@ -41,9 +41,9 @@ input bool                             BuyReduceSize = true;
 input group "=== SELL GRID ==="
 input bool                               SellEnabled = true;
 input Risk                                  SellRisk = LOW;
-input double                      SellTakeProfitPips = 5000;
-input int                          SellMaxHeightPips = 30000;
-input int                           SellMaxWidthDays = 21;
+input double                          SellRowPrice = 0.05;     // Grid spacing (MXN: 0.03, 0.05, etc.)
+input int                             SellMaxRows = 6;         // Max grid height (1-7 rows)
+input int                             SellMaxDays = 21;        // Max grid age in days
 input CloseMethod              SellProfitCloseMethod = CM_AVERAGE;
 input bool                      SellFilterVolatility = true;
 input bool                SellAsk50PctMoreOnTrending = true;
@@ -95,9 +95,9 @@ int OnInit() {
     g_buyConfig.Init(
         BuyEnabled,
         BuyRisk,
-        BuyTakeProfitPips,
-        BuyMaxHeightPips,
-        BuyMaxWidthDays,
+        BuyRowPrice,
+        BuyMaxRows,
+        BuyMaxDays,
         BuyProfitCloseMethod,
         BuyFilterVolatility,
         BuyAsk50PctMoreOnTrending,
@@ -107,9 +107,9 @@ int OnInit() {
     g_sellConfig.Init(
         SellEnabled,
         SellRisk,
-        SellTakeProfitPips,
-        SellMaxHeightPips,
-        SellMaxWidthDays,
+        SellRowPrice,
+        SellMaxRows,
+        SellMaxDays,
         SellProfitCloseMethod,
         SellFilterVolatility,
         SellAsk50PctMoreOnTrending,
@@ -145,12 +145,14 @@ int OnInit() {
     Print("Trending Mode: ", EnumToString(TrDirection));
 
     // Grid spacing configuration
-    PrintFormat("BUY Config: TakeProfitPips=%.0f (%.5f pesos), MaxHeightPips=%d (%.3f pesos)",
-                BuyTakeProfitPips, BuyTakeProfitPips * _Point,
-                BuyMaxHeightPips, BuyMaxHeightPips * _Point);
-    PrintFormat("SELL Config: TakeProfitPips=%.0f (%.5f pesos), MaxHeightPips=%d (%.3f pesos)",
-                SellTakeProfitPips, SellTakeProfitPips * _Point,
-                SellMaxHeightPips, SellMaxHeightPips * _Point);
+    PrintFormat("BUY Config: RowPrice=%.5f pesos, MaxRows=%d (%.3f pesos total), MaxDays=%d",
+                BuyRowPrice, BuyMaxRows, BuyRowPrice * BuyMaxRows, BuyMaxDays);
+    PrintFormat("  → Computed: TakeProfitPips=%.0f, MaxHeightPips=%d",
+                g_buyConfig.takeProfitPips, g_buyConfig.maxHeightPips);
+    PrintFormat("SELL Config: RowPrice=%.5f pesos, MaxRows=%d (%.3f pesos total), MaxDays=%d",
+                SellRowPrice, SellMaxRows, SellRowPrice * SellMaxRows, SellMaxDays);
+    PrintFormat("  → Computed: TakeProfitPips=%.0f, MaxHeightPips=%d",
+                g_sellConfig.takeProfitPips, g_sellConfig.maxHeightPips);
     PrintFormat("RetracePips=%.0f (%.5f pesos)", RetracePips, RetracePips * _Point);
 
     // Account & Symbol info
