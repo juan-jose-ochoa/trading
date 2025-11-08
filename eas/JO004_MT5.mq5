@@ -355,6 +355,10 @@ void UpdateInfoBox() {
             EnumToString(g_trendData.trending)));
 
     ObjectSetString(0, g_infoLabels[i++], OBJPROP_TEXT,
+        StringFormat("Volatility %s",
+            g_trendData.volatility ? "🔥" : "✅"));
+
+    ObjectSetString(0, g_infoLabels[i++], OBJPROP_TEXT,
         StringFormat("Balance=%.2f Equity=%.2f",
             AccountInfoDouble(ACCOUNT_BALANCE),
             AccountInfoDouble(ACCOUNT_EQUITY)));
