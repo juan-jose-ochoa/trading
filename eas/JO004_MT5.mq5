@@ -321,8 +321,8 @@ void InitializeInfoBox() {
         g_infoLabels[i] = "info_" + IntegerToString(i);
         ObjectCreate(0, g_infoLabels[i], OBJ_LABEL, 0, 0, 0);
         ObjectSetInteger(0, g_infoLabels[i], OBJPROP_CORNER, CORNER_RIGHT_UPPER);
-        ObjectSetInteger(0, g_infoLabels[i], OBJPROP_XDISTANCE, 300);
-        ObjectSetInteger(0, g_infoLabels[i], OBJPROP_YDISTANCE, 20 + 18*i);
+        ObjectSetInteger(0, g_infoLabels[i], OBJPROP_XDISTANCE, 400);
+        ObjectSetInteger(0, g_infoLabels[i], OBJPROP_YDISTANCE, 20 + 20*i);
         ObjectSetInteger(0, g_infoLabels[i], OBJPROP_COLOR, clrWhite);
         ObjectSetInteger(0, g_infoLabels[i], OBJPROP_FONTSIZE, 8);
         ObjectSetString(0, g_infoLabels[i], OBJPROP_FONT, "Consolas");
