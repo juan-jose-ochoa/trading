@@ -219,8 +219,6 @@ private:
     //+------------------------------------------------------------------+
     bool ShouldPlacePendingOrder(Direction dir, const GridState &state, const GridConfig &config, double &outPrice) {
         if (state.lowerPrice == 0 || state.higherPrice == 0) {
-            PrintFormat("[PENDING-DEBUG] %s: No reference prices (lower=%.5f, higher=%.5f)",
-                        (dir == DIR_BUY) ? "BUY" : "SELL", state.lowerPrice, state.higherPrice);
             return false;
         }
 
@@ -238,15 +236,9 @@ private:
             priceToPips(referencePrice - currentPrice) :
             priceToPips(currentPrice - referencePrice);
 
-        PrintFormat("[PENDING-DEBUG] %s: current=%.5f, ref=%.5f, distance=%.0f pips",
-                    (dir == DIR_BUY) ? "BUY" : "SELL", currentPrice, referencePrice, distance);
-
         if (distance > 0) {
             int times = (int)(distance / config.takeProfitPips);
             double mod = MathMod(distance, config.takeProfitPips);
-
-            PrintFormat("[PENDING-DEBUG] %s: times=%d, mod=%.0f, RETRACE_BUFFER=%d",
-                        (dir == DIR_BUY) ? "BUY" : "SELL", times, mod, RETRACE_BUFFER_PIPS);
 
             // Need extra distance (mod) to ensure STOP order will be valid
             // For SELL: price must be above the SELL STOP level
@@ -310,17 +302,36 @@ public:
         // Handle overflow (close oldest position)
         if (state.balance < 0 &&
             (state.width > config.maxWidthDays || state.height > config.maxHeightPips)) {
+
+            // Log detailed overflow information
+            string reason = (state.width > config.maxWidthDays) ?
+                StringFormat("MAX WIDTH (%d > %d days)", state.width, config.maxWidthDays) :
+                StringFormat("MAX HEIGHT (%d > %d pips)", state.height, config.maxHeightPips);
+
+            PrintFormat("=== OVERFLOW PROTECTION ===");
+            PrintFormat("[LOSS-OVERFLOW] %s - Closing oldest position #%I64u",
+                        (dir == DIR_BUY) ? "BUY" : "SELL", state.olderTicket);
+            PrintFormat("[LOSS-OVERFLOW] Reason: %s", reason);
+            PrintFormat("[LOSS-OVERFLOW] Balance: %.2f | Positions: %d | Pending: %d",
+                        state.balance, state.positions, state.pendingOrders);
+            PrintFormat("[LOSS-OVERFLOW] Grid size: %d days × %d pips", state.width, state.height);
+            PrintFormat("===========================");
+
+            // Create chart marker (X symbol for STOP/LOSS)
+            string objName = StringFormat("OVERFLOW_%s_%d", (dir == DIR_BUY) ? "BUY" : "SELL", (int)TimeCurrent());
+            double price = (dir == DIR_BUY) ?
+                SymbolInfoDouble(_Symbol, SYMBOL_BID) :
+                SymbolInfoDouble(_Symbol, SYMBOL_ASK);
+
+            ObjectCreate(0, objName, OBJ_ARROW_STOP, 0, TimeCurrent(), price);
+            ObjectSetInteger(0, objName, OBJPROP_COLOR, clrRed);
+            ObjectSetInteger(0, objName, OBJPROP_WIDTH, 5);
+            ObjectSetString(0, objName, OBJPROP_TEXT, StringFormat("OVERFLOW: %s", reason));
+
             m_executor.ClosePosition(state.olderTicket);
         }
 
         // Open new positions if needed
-        PrintFormat("[GRID] %s: canTrade=%s, positions=%d, pending=%d, trade=%s",
-                    (dir == DIR_BUY) ? "BUY" : "SELL",
-                    canTrade ? "TRUE" : "FALSE",
-                    state.positions,
-                    state.pendingOrders,
-                    EnumToString(trend.trade));
-
         if (canTrade) {
             double price = 0;
             if (ShouldOpenNewPosition(dir, state, config, trend, price)) {
@@ -335,15 +346,9 @@ public:
                 ENUM_ORDER_TYPE stopType = (dir == DIR_BUY) ? ORDER_TYPE_BUY_STOP : ORDER_TYPE_SELL_STOP;
                 int totalOrders = OrdersTotal();
 
-                PrintFormat("[PENDING] %s: Calculated target price=%.5f, OrdersTotal=%d",
-                            (dir == DIR_BUY) ? "BUY" : "SELL", price, totalOrders);
-
                 for (i = totalOrders - 1; i >= 0; i--) {
                     ulong ticket = OrderGetTicket(i);
-                    if (ticket == 0) {
-                        PrintFormat("[PENDING] Skipped: ticket=0 at index %d", i);
-                        continue;
-                    }
+                    if (ticket == 0) continue;
 
                     string orderSymbol = OrderGetString(ORDER_SYMBOL);
                     long orderMagic = OrderGetInteger(ORDER_MAGIC);
@@ -355,27 +360,17 @@ public:
 
                     double orderPrice = OrderGetDouble(ORDER_PRICE_OPEN);
                     double priceDiff = MathAbs(priceToPips(orderPrice - price));
-
-                    // Buffer should be the block size plus small margin for adjustments
-                    // Target=20.87, adjusted=20.82 → diff=5001 pips ≈ takeProfitPips
-                    double buffer = config.takeProfitPips * 1.05;  // 5% margin for rounding/adjustments
-
-                    PrintFormat("[PENDING] Found order #%I64u: price=%.5f, diff=%.0f pips, buffer=%.0f pips",
-                                ticket, orderPrice, priceDiff, buffer);
+                    double buffer = config.takeProfitPips * 1.05;  // 5% margin
 
                     if (priceDiff <= buffer) {
                         exists = true;
-                        PrintFormat("[PENDING] DUPLICATE detected - skipping placement");
                         break;
                     }
                 }
 
                 if (!exists) {
                     double lots = m_executor.GetLotSize(config.risk);
-                    PrintFormat("[PENDING] No duplicate - placing order at %.5f", price);
                     m_executor.PlacePendingOrder(dir, price, lots);
-                } else {
-                    PrintFormat("[PENDING] Duplicate exists - NOT placing");
                 }
             }
         }
@@ -487,6 +482,33 @@ public:
 
         // Not enough profit to cover max loss + target
         if (MathAbs(maxLosing) + state.targetProfit >= totalWinning) return;
+
+        // Log detailed reduce size information
+        int winningCount = ArraySize(winningTickets);
+        double netResult = totalWinning + maxLosing;  // maxLosing is negative
+
+        PrintFormat("=== REDUCE GRID SIZE ===");
+        PrintFormat("[LOSS-REDUCE] %s - Reducing grid to minimize losses",
+                    (dir == DIR_BUY) ? "BUY" : "SELL");
+        PrintFormat("[LOSS-REDUCE] Winning positions: %d (Total: $%.2f)", winningCount, totalWinning);
+        PrintFormat("[LOSS-REDUCE] Worst losing position #%I64u: $%.2f", maxLosingTicket, maxLosing);
+        PrintFormat("[LOSS-REDUCE] Net result after close: $%.2f", netResult);
+        PrintFormat("[LOSS-REDUCE] Target profit: $%.2f | Balance before: $%.2f",
+                    state.targetProfit, state.balance);
+        PrintFormat("[LOSS-REDUCE] Positions: %d → %d", state.positions, state.positions - winningCount - 1);
+        PrintFormat("========================");
+
+        // Create chart marker (warning sign)
+        string objName = StringFormat("REDUCE_%s_%d", (dir == DIR_BUY) ? "BUY" : "SELL", (int)TimeCurrent());
+        double price = (dir == DIR_BUY) ?
+            SymbolInfoDouble(_Symbol, SYMBOL_BID) :
+            SymbolInfoDouble(_Symbol, SYMBOL_ASK);
+
+        ObjectCreate(0, objName, OBJ_ARROW_THUMB_DOWN, 0, TimeCurrent(), price);
+        ObjectSetInteger(0, objName, OBJPROP_COLOR, clrOrange);
+        ObjectSetInteger(0, objName, OBJPROP_WIDTH, 3);
+        ObjectSetString(0, objName, OBJPROP_TEXT,
+                        StringFormat("REDUCE: %d winners + 1 loser = $%.2f", winningCount, netResult));
 
         // Close all winning positions
         for (i = 0; i < ArraySize(winningTickets); i++) {

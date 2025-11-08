@@ -19,20 +19,20 @@
 //+------------------------------------------------------------------+
 input group "=== EA Settings ==="
 input int                                MagicNumber = 1024256;
-input int                              MaPeriodsSlow = 160;
-input int                              MaPeriodsFast = 26;
+input int                              MaPeriodsSlow = 96; 
+input int                              MaPeriodsFast = 12; 
 input ENUM_TIMEFRAMES                    MaTimeFrame = PERIOD_M30;
-input int                      TrandingSlopeTrending = 300;
-input int                         TrandingSlopeEnter = 180;
-input double                             RetracePips = 500;
+input int                      TrandingSlopeTrending = 300; 
+input int                         TrandingSlopeEnter = 180; 
+input double                             RetracePips = 500; 
 input bool                   CloseSkipLessProfitable = true;
 
 input group "=== BUY GRID ==="
 input bool                                BuyEnabled = true;
 input Risk                                   BuyRisk = LOW;
-input double                       BuyTakeProfitPips = 5000;
-input int                           BuyMaxHeightPips = 30000;
-input int                            BuyMaxWidthDays = 21;
+input double                       BuyTakeProfitPips = 5000; 
+input int                           BuyMaxHeightPips = 30000; 
+input int                            BuyMaxWidthDays = 21; 
 input CloseMethod               BuyProfitCloseMethod = CM_AVERAGE;
 input bool                       BuyFilterVolatility = true;
 input bool                 BuyAsk50PctMoreOnTrending = true;

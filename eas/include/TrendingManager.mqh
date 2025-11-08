@@ -61,9 +61,17 @@ public:
     //| Update trend signals from moving averages                         |
     //+------------------------------------------------------------------+
     void UpdateSignals(TrendData &trend) {
-        double maSlowValues[2];
-        double maFastValues[2];
-        double maSuperFastValues[2];
+        double maSlowValues[];
+        double maFastValues[];
+        double maSuperFastValues[];
+
+        // Resize to 2 elements and set as series (like MT4: [0]=newest, [1]=older)
+        ArrayResize(maSlowValues, 2);
+        ArrayResize(maFastValues, 2);
+        ArrayResize(maSuperFastValues, 2);
+        ArraySetAsSeries(maSlowValues, true);
+        ArraySetAsSeries(maFastValues, true);
+        ArraySetAsSeries(maSuperFastValues, true);
 
         // Copy MA values (index 0 = current, index 1 = previous)
         if(CopyBuffer(m_maSlowHandle, 0, 0, 2, maSlowValues) != 2) {
@@ -118,17 +126,11 @@ public:
 
         if (!trend.volatility) {
             trend.volatility = collapsing;
-            if (collapsing) {
-                PrintFormat("[VOLATILITY] COLLAPSING detected: slopeSuperFast=%.0f > %.0f",
-                            MathAbs(trend.slopeSuperFast), VOLATILITY_SLOPE_THRESHOLD);
-            }
             return trend.volatility;
         }
 
         // Already in volatility state
         if (collapsing) {
-            PrintFormat("[VOLATILITY] Still COLLAPSING: slopeSuperFast=%.0f > %.0f",
-                        MathAbs(trend.slopeSuperFast), VOLATILITY_SLOPE_THRESHOLD);
             return true;
         }
 
@@ -140,11 +142,6 @@ public:
         }
 
         trend.volatility = (stdDevValues[0] > STDDEV_VOLATILITY_THRESHOLD);
-
-        PrintFormat("[VOLATILITY] StdDev=%.5f, Threshold=%.2f, slopeSuperFast=%.0f, volatility=%s",
-                    stdDevValues[0], STDDEV_VOLATILITY_THRESHOLD, trend.slopeSuperFast,
-                    trend.volatility ? "TRUE" : "FALSE");
-
         return trend.volatility;
     }
 
