@@ -375,34 +375,47 @@ public:
             }
         }
 
-        // Check for profitable closes on retrace
-        if ((state.positions + state.pendingOrders) <= m_config.closeAverageTrades ||
-            config.profitCloseMethod == CM_EACH) {
+        // Check for profitable closes on retrace (ALWAYS active)
+        // Unified strategy: Close entire grid when retrace detected AND balance > expectedGridProfit
+        bool hasRetrace = CheckRetrace(dir, config.retracePips);
 
-            bool hasRetrace = CheckRetrace(dir, m_config.retracePips);
+        if (hasRetrace && state.positions > 0) {
+            // Calculate expected profit dynamically based on CURRENT position count
+            double expectedProfit = state.targetProfit * state.positions;
 
-            if (hasRetrace) {
-                double closePrice = (dir == DIR_BUY) ?
+            // Apply 50% bonus if trending and ask50PctMoreOnTrending is enabled
+            if (config.ask50PctMoreOnTrending) {
+                Trade requiredTrade = (dir == DIR_BUY) ? TRADE_BUY : TRADE_SELL;
+                if (requiredTrade == TRADE_BUY || requiredTrade == TRADE_SELL) {
+                    expectedProfit *= 1.5;
+                }
+            }
+
+            // Close entire grid if total balance exceeds expected profit
+            if (state.balance > expectedProfit) {
+                PrintFormat("=== RETRACE GRID CLOSE ===");
+                PrintFormat("[RETRACE-CLOSE] %s grid - Balance: $%.2f > Expected: $%.2f",
+                            (dir == DIR_BUY) ? "BUY" : "SELL", state.balance, expectedProfit);
+                PrintFormat("[RETRACE-CLOSE] Positions: %d | Pending: %d | Retrace: %.5f",
+                            state.positions, state.pendingOrders, config.retracePrice);
+                PrintFormat("==========================");
+
+                // Create chart marker for retrace close
+                string objName = StringFormat("RETRACE_%s_%d", (dir == DIR_BUY) ? "BUY" : "SELL", (int)TimeCurrent());
+                double price = (dir == DIR_BUY) ?
                     SymbolInfoDouble(_Symbol, SYMBOL_BID) :
                     SymbolInfoDouble(_Symbol, SYMBOL_ASK);
 
-                ENUM_POSITION_TYPE posType = (dir == DIR_BUY) ? POSITION_TYPE_BUY : POSITION_TYPE_SELL;
+                ObjectCreate(0, objName, OBJ_ARROW_THUMB_UP, 0, TimeCurrent(), price);
+                ObjectSetInteger(0, objName, OBJPROP_COLOR, clrGreen);
+                ObjectSetInteger(0, objName, OBJPROP_WIDTH, 4);
+                ObjectSetString(0, objName, OBJPROP_TEXT,
+                                StringFormat("RETRACE CLOSE: $%.2f (%.0f%%)",
+                                             state.balance, (state.balance / expectedProfit) * 100));
 
-                for (i = PositionsTotal() - 1; i >= 0; i--) {
-                    if (PositionGetSymbol(i) != _Symbol) continue;
-                    if (PositionGetInteger(POSITION_MAGIC) != m_config.magicNumber) continue;
-                    if (PositionGetInteger(POSITION_TYPE) != posType) continue;
-
-                    double openPrice = PositionGetDouble(POSITION_PRICE_OPEN);
-                    double pips = (dir == DIR_BUY) ?
-                        priceToPips(closePrice - openPrice) :
-                        priceToPips(openPrice - closePrice);
-
-                    if (pips >= config.takeProfitPips) {
-                        ulong ticket = PositionGetInteger(POSITION_TICKET);
-                        m_executor.ClosePosition(ticket);
-                    }
-                }
+                // Close all positions and pending orders
+                m_executor.CloseAllPositions(dir, false, 0);
+                m_executor.DeleteAllPendingOrders(dir);
             }
         }
     }

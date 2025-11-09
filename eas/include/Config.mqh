@@ -35,11 +35,6 @@ enum Trending {
     TR_NONE
 };
 
-enum CloseMethod {
-    CM_EACH,
-    CM_AVERAGE
-};
-
 enum TrendingCloseMethod {
     TCM_CROSS_FAST,
     TCM_CROSS_SLOW,
@@ -79,7 +74,7 @@ public:
     double            rowPrice;          // Grid spacing in currency units (e.g., 0.05 MXN)
     int               maxRows;           // Maximum grid height in rows (e.g., 6)
     int               maxDays;           // Maximum grid age in days
-    CloseMethod       profitCloseMethod;
+    double            retracePrice;      // Retrace threshold in currency units (e.g., 0.01 MXN)
     bool              filterVolatility;
     bool              ask50PctMoreOnTrending;
     bool              reduceSize;
@@ -88,6 +83,7 @@ public:
     double            takeProfitPips;    // = rowPrice / _Point
     int               maxHeightPips;     // = rowPrice * maxRows / _Point
     int               maxWidthDays;      // = maxDays (alias)
+    double            retracePips;       // = retracePrice / _Point
 
     void Init(
         bool _enabled,
@@ -95,7 +91,7 @@ public:
         double _rowPrice,
         int _maxRows,
         int _maxDays,
-        CloseMethod _profitCloseMethod,
+        double _retracePrice,
         bool _filterVolatility,
         bool _ask50PctMoreOnTrending,
         bool _reduceSize
@@ -105,7 +101,7 @@ public:
         rowPrice = _rowPrice;
         maxRows = _maxRows;
         maxDays = _maxDays;
-        profitCloseMethod = _profitCloseMethod;
+        retracePrice = _retracePrice;
         filterVolatility = _filterVolatility;
         ask50PctMoreOnTrending = _ask50PctMoreOnTrending;
         reduceSize = _reduceSize;
@@ -114,6 +110,7 @@ public:
         takeProfitPips = _rowPrice / _Point;
         maxHeightPips = (int)(_rowPrice * _maxRows / _Point);
         maxWidthDays = _maxDays;  // Alias
+        retracePips = _retracePrice / _Point;
     }
 };
 

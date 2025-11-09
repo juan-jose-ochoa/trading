@@ -20,11 +20,10 @@
 input group "=== EA Settings ==="
 input int                                MagicNumber = 1024256;
 input int                              MaPeriodsSlow = 96; 
-input int                              MaPeriodsFast = 12; 
+input int                              MaPeriodsFast = 12;
 input ENUM_TIMEFRAMES                    MaTimeFrame = PERIOD_M30;
-input int                      TrandingSlopeTrending = 300; 
-input int                         TrandingSlopeEnter = 180; 
-input double                             RetracePips = 500; 
+input int                      TrandingSlopeTrending = 300;
+input int                         TrandingSlopeEnter = 180;
 input bool                   CloseSkipLessProfitable = true;
 
 input group "=== BUY GRID ==="
@@ -33,7 +32,7 @@ input Risk                                   BuyRisk = LOW;
 input double                           BuyRowPrice = 0.05;     // Grid spacing (MXN: 0.03, 0.05, etc.)
 input int                              BuyMaxRows = 6;         // Max grid height (1-7 rows)
 input int                              BuyMaxDays = 21;        // Max grid age in days
-input CloseMethod               BuyProfitCloseMethod = CM_AVERAGE;
+input double                      BuyRetracePrice = 0.015;     // Retrace threshold (30% of rowPrice recommended)
 input bool                       BuyFilterVolatility = true;
 input bool                 BuyAsk50PctMoreOnTrending = true;
 input bool                             BuyReduceSize = true;
@@ -44,7 +43,7 @@ input Risk                                  SellRisk = LOW;
 input double                          SellRowPrice = 0.05;     // Grid spacing (MXN: 0.03, 0.05, etc.)
 input int                             SellMaxRows = 6;         // Max grid height (1-7 rows)
 input int                             SellMaxDays = 21;        // Max grid age in days
-input CloseMethod              SellProfitCloseMethod = CM_AVERAGE;
+input double                     SellRetracePrice = 0.015;     // Retrace threshold (30% of rowPrice recommended)
 input bool                      SellFilterVolatility = true;
 input bool                SellAsk50PctMoreOnTrending = true;
 input bool                            SellReduceSize = true;
@@ -88,7 +87,7 @@ int OnInit() {
         MaTimeFrame,
         TrandingSlopeTrending,
         TrandingSlopeEnter,
-        RetracePips,
+        0,  // retracePips - now configured per grid
         CloseSkipLessProfitable
     );
 
@@ -98,7 +97,7 @@ int OnInit() {
         BuyRowPrice,
         BuyMaxRows,
         BuyMaxDays,
-        BuyProfitCloseMethod,
+        BuyRetracePrice,
         BuyFilterVolatility,
         BuyAsk50PctMoreOnTrending,
         BuyReduceSize
@@ -110,7 +109,7 @@ int OnInit() {
         SellRowPrice,
         SellMaxRows,
         SellMaxDays,
-        SellProfitCloseMethod,
+        SellRetracePrice,
         SellFilterVolatility,
         SellAsk50PctMoreOnTrending,
         SellReduceSize
@@ -144,16 +143,23 @@ int OnInit() {
     Print("Sell Grid: ", SellEnabled ? "ENABLED" : "DISABLED");
     Print("Trending Mode: ", EnumToString(TrDirection));
 
+    // Get quote currency from symbol (e.g., "MXN" from "USDMXN")
+    string quoteCurrency = StringSubstr(_Symbol, 3, 3);
+    if (quoteCurrency == "") quoteCurrency = "quote";
+
     // Grid spacing configuration
-    PrintFormat("BUY Config: RowPrice=%.5f pesos, MaxRows=%d (%.3f pesos total), MaxDays=%d",
-                BuyRowPrice, BuyMaxRows, BuyRowPrice * BuyMaxRows, BuyMaxDays);
-    PrintFormat("  → Computed: TakeProfitPips=%.0f, MaxHeightPips=%d",
-                g_buyConfig.takeProfitPips, g_buyConfig.maxHeightPips);
-    PrintFormat("SELL Config: RowPrice=%.5f pesos, MaxRows=%d (%.3f pesos total), MaxDays=%d",
-                SellRowPrice, SellMaxRows, SellRowPrice * SellMaxRows, SellMaxDays);
-    PrintFormat("  → Computed: TakeProfitPips=%.0f, MaxHeightPips=%d",
-                g_sellConfig.takeProfitPips, g_sellConfig.maxHeightPips);
-    PrintFormat("RetracePips=%.0f (%.5f pesos)", RetracePips, RetracePips * _Point);
+    PrintFormat("BUY Config: RowPrice=%.5f %s, MaxRows=%d (%.3f %s total), MaxDays=%d, Retrace=%.5f %s",
+                BuyRowPrice, quoteCurrency, BuyMaxRows, BuyRowPrice * BuyMaxRows, quoteCurrency, BuyMaxDays,
+                BuyRetracePrice, quoteCurrency);
+    PrintFormat("  → Computed: TakeProfitPips=%.0f, MaxHeightPips=%d, RetracePips=%.0f",
+                g_buyConfig.takeProfitPips, g_buyConfig.maxHeightPips, g_buyConfig.retracePips);
+    PrintFormat("  → Close Strategy: Retrace + Dynamic Expected Profit (balance > targetProfit × positions)");
+    PrintFormat("SELL Config: RowPrice=%.5f %s, MaxRows=%d (%.3f %s total), MaxDays=%d, Retrace=%.5f %s",
+                SellRowPrice, quoteCurrency, SellMaxRows, SellRowPrice * SellMaxRows, quoteCurrency, SellMaxDays,
+                SellRetracePrice, quoteCurrency);
+    PrintFormat("  → Computed: TakeProfitPips=%.0f, MaxHeightPips=%d, RetracePips=%.0f",
+                g_sellConfig.takeProfitPips, g_sellConfig.maxHeightPips, g_sellConfig.retracePips);
+    PrintFormat("  → Close Strategy: Retrace + Dynamic Expected Profit (balance > targetProfit × positions)");
 
     // Account & Symbol info
     PrintFormat("Account: Equity=$%.2f, Contract Size=%.0f, Min Lot=%.2f",
@@ -247,7 +253,7 @@ void OnTradeDirectionChange(Trade oldTrade, Trade newTrade) {
 //| Process normal grid mode                                          |
 //+------------------------------------------------------------------+
 void ProcessNormalMode() {
-    // Calculate target profits
+    // Calculate target profits for display/reference
     g_buyState.targetProfit = g_buyConfig.takeProfitPips *
         g_executor.GetLotSize(g_buyConfig.risk) *
         g_config.pipsToPriceFactor;
@@ -262,36 +268,8 @@ void ProcessNormalMode() {
     g_sellState.expectedGridProfit = g_sellState.targetProfit * g_sellState.positions *
         (g_sellConfig.ask50PctMoreOnTrending && g_trendData.trade == TRADE_SELL ? 1.5 : 1.0);
 
-    // Check if should close with profit or enter trending
-    if (g_buyConfig.profitCloseMethod == CM_AVERAGE &&
-        (g_buyState.positions + g_buyState.pendingOrders) > g_config.closeAverageTrades) {
-
-        if (g_buyState.balance > g_buyState.expectedGridProfit) {
-            if (g_trendingManager.ShouldEnterTrending(DIR_BUY, g_buyState, g_trendData)) {
-                g_trendingManager.SetTrending(TR_BUY, g_trendData);
-                Print("Entered BUY trending mode");
-            } else {
-                g_executor.CloseAllPositions(DIR_BUY, g_config.closeSkipLessProfitable, g_buyState.targetProfit);
-                g_executor.DeleteAllPendingOrders(DIR_BUY);
-                Print("Closed BUY grid with profit: ", g_buyState.balance);
-            }
-        }
-    }
-
-    if (g_sellConfig.profitCloseMethod == CM_AVERAGE &&
-        (g_sellState.positions + g_sellState.pendingOrders) > g_config.closeAverageTrades) {
-
-        if (g_sellState.balance > g_sellState.expectedGridProfit) {
-            if (g_trendingManager.ShouldEnterTrending(DIR_SELL, g_sellState, g_trendData)) {
-                g_trendingManager.SetTrending(TR_SELL, g_trendData);
-                Print("Entered SELL trending mode");
-            } else {
-                g_executor.CloseAllPositions(DIR_SELL, g_config.closeSkipLessProfitable, g_sellState.targetProfit);
-                g_executor.DeleteAllPendingOrders(DIR_SELL);
-                Print("Closed SELL grid with profit: ", g_sellState.balance);
-            }
-        }
-    }
+    // Note: Grid closing is now handled by retrace logic in GridManager
+    // CM_AVERAGE has been removed - unified strategy uses retrace + expectedGridProfit
 }
 
 //+------------------------------------------------------------------+
