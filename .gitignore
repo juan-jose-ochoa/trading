@@ -19,7 +19,7 @@ lib/
 lib64/
 pyvenv.cfg
 include/
-!eas/include/
+!eas/*/include/
 
 # IDE
 .vscode/
