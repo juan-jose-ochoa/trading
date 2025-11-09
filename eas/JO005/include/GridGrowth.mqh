@@ -93,7 +93,7 @@ public:
 
         // GROWTH PHASE: Apply full zone-based strategy
         // Get current zone
-        GridZone currentZone = m_zoneManager.GetCurrentZone(dir, state.balance, state.positions, state.targetProfit, config.maxLoss);
+        GridZone currentZone = m_zoneManager.GetCurrentZone(dir, state.balance, state.positions, state.targetProfit);
         GridZone lastZone = m_zoneManager.GetLastZone(dir);
 
         // First evaluation after leaving incubation - initialize tracking

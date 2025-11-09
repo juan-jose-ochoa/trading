@@ -86,7 +86,7 @@ public:
                     StringFormat("Downward: %d/1 limit", buyDownward));
             } else {
                 // GROWTH PHASE
-                GridZone buyZone = zoneManager.GetCurrentZone(DIR_BUY, buyState.balance, buyState.positions, buyState.targetProfit, buyConfig.maxLoss);
+                GridZone buyZone = zoneManager.GetCurrentZone(DIR_BUY, buyState.balance, buyState.positions, buyState.targetProfit);
                 ObjectSetString(0, m_labels[i++], OBJPROP_TEXT,
                     StringFormat("Zone: %s", zoneManager.ZoneToString(buyZone)));
 
@@ -104,10 +104,6 @@ public:
             StringFormat("Pos=%d Balance=%.2f",
                 buyState.positions, buyState.balance));
 
-        ObjectSetString(0, m_labels[i++], OBJPROP_TEXT,
-            StringFormat("MaxRows=%d -> MaxLoss=$%.2f",
-                buyConfig.maxRowsDown, buyConfig.maxLoss));
-
         i++; // Empty line
 
         // Sell grid info
@@ -120,7 +116,7 @@ public:
                     StringFormat("Downward: %d/1 limit", sellDownward));
             } else {
                 // GROWTH PHASE
-                GridZone sellZone = zoneManager.GetCurrentZone(DIR_SELL, sellState.balance, sellState.positions, sellState.targetProfit, sellConfig.maxLoss);
+                GridZone sellZone = zoneManager.GetCurrentZone(DIR_SELL, sellState.balance, sellState.positions, sellState.targetProfit);
                 ObjectSetString(0, m_labels[i++], OBJPROP_TEXT,
                     StringFormat("Zone: %s", zoneManager.ZoneToString(sellZone)));
 
@@ -137,10 +133,6 @@ public:
         ObjectSetString(0, m_labels[i++], OBJPROP_TEXT,
             StringFormat("Pos=%d Balance=%.2f",
                 sellState.positions, sellState.balance));
-
-        ObjectSetString(0, m_labels[i++], OBJPROP_TEXT,
-            StringFormat("MaxRows=%d -> MaxLoss=$%.2f",
-                sellConfig.maxRowsDown, sellConfig.maxLoss));
 
         ChartRedraw();
     }

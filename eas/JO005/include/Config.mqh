@@ -30,23 +30,13 @@ class GridConfig {
 public:
     bool              enabled;
     double            rowPrice;          // Grid spacing in currency units (e.g., 0.05 MXN)
-    int               maxRowsDown;       // Maximum rows downward (for triangular loss calculation)
-    double            maxLoss;           // Maximum allowed loss in USD (calculated: n×(n+1)/2 × targetProfit)
 
     void Init(
         bool _enabled,
-        double _rowPrice,
-        int _maxRowsDown
+        double _rowPrice
     ) {
         enabled = _enabled;
         rowPrice = _rowPrice;
-        maxRowsDown = _maxRowsDown;
-        maxLoss = 0;  // Will be calculated after targetProfit is known
-    }
-
-    // Calculate triangular loss: n×(n+1)/2 × targetProfit
-    void CalculateMaxLoss(double targetProfit) {
-        maxLoss = maxRowsDown * (maxRowsDown + 1) / 2.0 * targetProfit;
     }
 };
 

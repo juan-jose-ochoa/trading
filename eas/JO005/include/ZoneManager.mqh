@@ -9,11 +9,10 @@
 #include "Config.mqh"
 
 //+------------------------------------------------------------------+
-//| Zone enumeration - 7 zones based on triangular potential         |
+//| Zone enumeration - 6 zones based on triangular potential         |
 //+------------------------------------------------------------------+
 enum GridZone {
-    ZONE_D,        // balance < -maxLoss (PROHIBIDO - pérdidas excesivas)
-    ZONE_C,        // -maxLoss <= balance < 0 (pérdidas permitidas)
+    ZONE_C,        // balance < 0 (pérdidas permitidas)
     ZONE_B,        // 0 <= balance < n×TP (ganancia lineal mínima)
     ZONE_A_MINUS,  // n×TP <= balance < umbralAPlus×TP (ganancia media-baja)
     ZONE_A_PLUS,   // umbralAPlus×TP <= balance < umbralAA×TP (ganancia media-alta)
@@ -80,15 +79,10 @@ public:
     //| Get current zone based on balance and potential profit           |
     //| Only logs when zone changes to avoid flooding                     |
     //+------------------------------------------------------------------+
-    GridZone GetCurrentZone(Direction dir, double balance, int positions, double targetProfit, double maxLoss) {
+    GridZone GetCurrentZone(Direction dir, double balance, int positions, double targetProfit) {
         // No positions = neutral
         if (positions <= 0) {
             return ZONE_B;
-        }
-
-        // Zone D: Pérdidas excesivas (PROHIBIDO)
-        if (balance < -maxLoss) {
-            return ZONE_D;
         }
 
         // Zone C: Pérdidas permitidas
@@ -262,7 +256,6 @@ public:
             case ZONE_A_MINUS: return "A-";
             case ZONE_B:       return "B";
             case ZONE_C:       return "C";
-            case ZONE_D:       return "D";
             default:           return "UNKNOWN";
         }
     }
@@ -301,7 +294,6 @@ public:
             case ZONE_A_MINUS: return "Ganancia Media-";
             case ZONE_B:       return "Ganancia Minima";
             case ZONE_C:       return "Perdidas Permitidas";
-            case ZONE_D:       return "PROHIBIDO - Perdidas Excesivas";
             default:           return "Desconocido";
         }
     }

@@ -27,12 +27,10 @@ input ENUM_TIMEFRAMES                    MaTimeFrame = PERIOD_M30;
 input group "=== BUY GRID ==="
 input bool                                BuyEnabled = true;
 input double                           BuyRowPrice = 0.05;      // Grid spacing (MXN: 0.03, 0.05, etc.)
-input int                          BuyMaxRowsDown = 6;          // Max rows downward (triangular loss)
 
 input group "=== SELL GRID ==="
 input bool                               SellEnabled = true;
 input double                          SellRowPrice = 0.05;      // Grid spacing (MXN: 0.03, 0.05, etc.)
-input int                         SellMaxRowsDown = 6;          // Max rows downward (triangular loss)
 
 //+------------------------------------------------------------------+
 //| Global Variables                                                  |
@@ -66,14 +64,12 @@ int OnInit() {
 
     g_buyConfig.Init(
         BuyEnabled,
-        BuyRowPrice,
-        BuyMaxRowsDown
+        BuyRowPrice
     );
 
     g_sellConfig.Init(
         SellEnabled,
-        SellRowPrice,
-        SellMaxRowsDown
+        SellRowPrice
     );
 
     // Initialize states
@@ -101,19 +97,19 @@ int OnInit() {
     if (quoteCurrency == "") quoteCurrency = "quote";
 
     // Grid spacing configuration
-    PrintFormat("BUY Config: RowPrice=%.5f %s, MaxRowsDown=%d",
-                BuyRowPrice, quoteCurrency, BuyMaxRowsDown);
+    PrintFormat("BUY Config: RowPrice=%.5f %s",
+                BuyRowPrice, quoteCurrency);
     PrintFormat("  → Computed: TakeProfitPips=%.0f",
                 g_buyConfig.rowPrice / _Point);
-    PrintFormat("  → Close Strategy: Zone-Based Triangular Potential (7 zones: AAA, AA, A+, A-, B, C, D)");
-    PrintFormat("  → Unlimited upward growth, downward limited by triangular loss");
+    PrintFormat("  → Incubation: Max 1 downward position");
+    PrintFormat("  → Growth: Zone-based (AAA→AA→A+→CLOSE, no degradation allowed)");
 
-    PrintFormat("SELL Config: RowPrice=%.5f %s, MaxRowsDown=%d",
-                SellRowPrice, quoteCurrency, SellMaxRowsDown);
+    PrintFormat("SELL Config: RowPrice=%.5f %s",
+                SellRowPrice, quoteCurrency);
     PrintFormat("  → Computed: TakeProfitPips=%.0f",
                 g_sellConfig.rowPrice / _Point);
-    PrintFormat("  → Close Strategy: Zone-Based Triangular Potential (7 zones: AAA, AA, A+, A-, B, C, D)");
-    PrintFormat("  → Unlimited upward growth, downward limited by triangular loss");
+    PrintFormat("  → Incubation: Max 1 downward position");
+    PrintFormat("  → Growth: Zone-based (AAA→AA→A+→CLOSE, no degradation allowed)");
 
     // Account & Symbol info
     PrintFormat("Account: Equity=$%.2f, Contract Size=%.0f, Min Lot=%.2f",
@@ -331,9 +327,9 @@ void CheckGridZones(Direction dir, GridState &state, const GridConfig &config, b
                     (dir == DIR_BUY) ? "BUY" : "SELL", currentPrice, upwardDistance,
                     (dir == DIR_BUY) ? state.higherPrice : state.lowerPrice);
     }
-    // Open downward (limited by incubation or maxLoss)
+    // Open downward (limited by incubation only, no maxLoss)
     else if (downwardDistance >= config.rowPrice) {
-        // INCUBATION PHASE (positions < INCUBATION_THRESHOLD): Max 2 downward positions
+        // INCUBATION PHASE (positions < INCUBATION_THRESHOLD): Max 1 downward position
         if (state.positions < INCUBATION_THRESHOLD) {
             // Check incubation limit before opening (predict if new position will exceed limit)
             if (g_gridIncubation.HandleLimit(dir, state, trend, MagicNumber, currentPrice)) {
@@ -342,24 +338,19 @@ void CheckGridZones(Direction dir, GridState &state, const GridConfig &config, b
             }
         }
 
-        // Check zone D (maxLoss limit)
-        if (state.balance > -config.maxLoss) {
-            double lots = g_executor.GetLotSize();
-            g_executor.OpenPosition(dir, lots);
+        // Open downward position (no maxLoss check - protection comes from zone degradation rule)
+        double lots = g_executor.GetLotSize();
+        g_executor.OpenPosition(dir, lots);
 
-            if (state.positions < INCUBATION_THRESHOLD) {
-                PrintFormat("[INCUBATION-DOWNWARD] %s position at %.5f (distance: %.5f, downward count will be %d/2)",
-                            (dir == DIR_BUY) ? "BUY" : "SELL", currentPrice, downwardDistance,
-                            g_gridIncubation.GetDownwardCount(dir, state, MagicNumber) + 1);
-            } else {
-                PrintFormat("[ZONE-DOWNWARD] %s position at %.5f (distance: %.5f from %.5f, balance: %.2f, limit: -%.2f)",
-                            (dir == DIR_BUY) ? "BUY" : "SELL", currentPrice, downwardDistance,
-                            (dir == DIR_BUY) ? state.lowerPrice : state.higherPrice,
-                            state.balance, config.maxLoss);
-            }
+        if (state.positions < INCUBATION_THRESHOLD) {
+            PrintFormat("[INCUBATION-DOWNWARD] %s position at %.5f (distance: %.5f, downward count will be %d/1)",
+                        (dir == DIR_BUY) ? "BUY" : "SELL", currentPrice, downwardDistance,
+                        g_gridIncubation.GetDownwardCount(dir, state, MagicNumber) + 1);
         } else {
-            PrintFormat("[ZONE-D-BLOCK] %s cannot open downward - balance %.2f < -maxLoss %.2f (ZONE D)",
-                        (dir == DIR_BUY) ? "BUY" : "SELL", state.balance, config.maxLoss);
+            PrintFormat("[GROWTH-DOWNWARD] %s position at %.5f (distance: %.5f from %.5f, balance: %.2f)",
+                        (dir == DIR_BUY) ? "BUY" : "SELL", currentPrice, downwardDistance,
+                        (dir == DIR_BUY) ? state.lowerPrice : state.higherPrice,
+                        state.balance);
         }
     }
 }
@@ -408,10 +399,6 @@ void CalculateTargetProfits() {
 
     g_buyState.targetProfit = buyTakeProfitPips * lotSize * g_config.pipsToPriceFactor;
     g_sellState.targetProfit = sellTakeProfitPips * lotSize * g_config.pipsToPriceFactor;
-
-    // Calculate maxLoss using triangular formula: n×(n+1)/2 × targetProfit
-    g_buyConfig.CalculateMaxLoss(g_buyState.targetProfit);
-    g_sellConfig.CalculateMaxLoss(g_sellState.targetProfit);
 }
 
 //+------------------------------------------------------------------+
