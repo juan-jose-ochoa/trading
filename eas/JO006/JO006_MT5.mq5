@@ -28,16 +28,17 @@ input int                                ATRPeriods = 14;
 
 input group "=== Risk Management ==="
 input double                          SL_to_TP_Ratio = 1.0;  // SL:TP ratio (1.0 = 1:1)
-input double                          MinTP_Currency = 0.05; // Min TP (quote currency, e.g., MXN) - increased from 0.03
+input double                          MinTP_Currency = 0.06; // Min TP (quote currency, e.g., MXN)
 input double                          MaxTP_Currency = 0.15; // Max TP (quote currency)
 input double                                 LotSize = 0.01;
 
 input group "=== Liquidity Filter ==="
-input double                          MinATR_Currency = 0.03; // Min ATR to trade (0 = disabled)
+input double                          MinATR_Currency = 0.0; // Min ATR to trade (0 = disabled)
+input double                        MaxSpread_Currency = 0.03; // Max spread allowed (MXN) - reject extreme spreads
 
 input group "=== Trading Hours (server time) ==="
-input int                                 StartHour = 8;     // Trading start hour
-input int                                   EndHour = 16;    // Trading end hour
+input int                                 StartHour = 3;     // Trading start hour (avoid 00:00-03:00 dead zone)
+input int                                   EndHour = 23;    // Trading end hour
 
 //+------------------------------------------------------------------+
 //| Global Variables                                                  |
@@ -120,6 +121,9 @@ int OnInit() {
         Print("Liquidity Filter: DISABLED (operates 24/7 regardless of volatility)");
     }
 
+    // Spread filter info
+    PrintFormat("Spread Filter: ENABLED - Max Spread: %.3f %s (rejects inflated spreads)", MaxSpread_Currency, AccountInfoString(ACCOUNT_CURRENCY));
+
     // Broker stop level info
     int stopLevel = (int)SymbolInfoInteger(_Symbol, SYMBOL_TRADE_STOPS_LEVEL);
     if (stopLevel > 0) {
@@ -175,8 +179,12 @@ void OnTick() {
     // Liquidity filter - only trade with sufficient volatility/volume
     bool hasLiquidity = (MinATR_Currency <= 0) || (g_signals.atrValue >= MinATR_Currency);
 
+    // Spread filter - reject trades when spread is inflated
+    double currentSpread = SymbolInfoInteger(_Symbol, SYMBOL_SPREAD) * _Point;
+    bool spreadOK = (currentSpread <= MaxSpread_Currency);
+
     // Combined filter
-    bool canTrade = withinHours && hasLiquidity;
+    bool canTrade = withinHours && hasLiquidity && spreadOK;
 
     // Get signal status
     string signalStatus = g_scalpSignals.GetSignalStatus(g_signals);

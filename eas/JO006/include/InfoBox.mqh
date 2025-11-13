@@ -81,6 +81,12 @@ public:
                 MathMin(signals.atrValue, config.maxTP_Currency),
                 MathMin(signals.atrValue, config.maxTP_Currency) * config.slToTpRatio));
 
+        // Spread status
+        double currentSpread = SymbolInfoInteger(_Symbol, SYMBOL_SPREAD) * _Point;
+        string spreadStatus = (currentSpread <= 0.03) ? "OK" : "HIGH";
+        ObjectSetString(0, m_labels[i++], OBJPROP_TEXT,
+            StringFormat("Spread: %.5f (%s)", currentSpread, spreadStatus));
+
         i++; // Empty line
 
         // Signals
