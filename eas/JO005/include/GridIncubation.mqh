@@ -12,11 +12,12 @@
 
 //+------------------------------------------------------------------+
 //| Grid Incubation Manager - Handles grids with < 3 positions      |
-//| Strategy: Prevent triangular losses (1+2+3+...), keep linear    |
-//| Two protections:                                                 |
+//| Strategy: Prevent triangular losses, protect profits            |
+//| Three protections (executed in order):                          |
 //| 1. Max 1 downward position (prevents 3rd position)              |
-//| 2. Balance limit check (close most losing if > maxLooseTimes)   |
-//| Result: Maximum loss per attempt ≈ maxLooseTimes × targetProfit |
+//| 2. Profit protection (close with gains if trend reverses)       |
+//| 3. Balance limit check (close most losing if > maxLooseTimes)   |
+//| Result: Captures profits early OR limits losses to ~1.5X        |
 //| Closing most losing position also prevents infinite loops       |
 //+------------------------------------------------------------------+
 class CGridIncubation {
@@ -177,6 +178,73 @@ public:
     //+------------------------------------------------------------------+
     int GetDownwardCount(Direction dir, const GridState &state, int magicNumber) {
         return CountDownwardPositions(dir, state, magicNumber);
+    }
+
+    //+------------------------------------------------------------------+
+    //| Check profit protection in incubation                            |
+    //| Strategy: Take profit when trend reverses to avoid losing gains  |
+    //| Called every tick to detect early reversals with profit          |
+    //| Returns true if closed with profit, false otherwise              |
+    //+------------------------------------------------------------------+
+    bool CheckProfitProtection(Direction dir, GridState &state, const GridConfig &config, const TrendData &trend, int magicNumber) {
+        // Only applies during incubation (positions < INCUBATION_THRESHOLD)
+        if (state.positions >= INCUBATION_THRESHOLD) return false;
+
+        // Need at least 1 position to have profit
+        if (state.positions < 1) return false;
+
+        // Must be in profit
+        if (state.balance <= 0) return false;
+
+        // Require minimum profit (30% of targetProfit to filter noise)
+        double minProfit = state.targetProfit * 0.3;
+        if (state.balance < minProfit) return false;
+
+        // Check if trend turned UNFAVORABLE (key indicator of reversal)
+        bool trendUnfavorable = false;
+        if (dir == DIR_BUY) {
+            // BUY: unfavorable when superfast drops below fast
+            trendUnfavorable = (trend.maSuperFastPrice < trend.maFastPrice);
+        } else {
+            // SELL: unfavorable when superfast rises above fast
+            trendUnfavorable = (trend.maSuperFastPrice > trend.maFastPrice);
+        }
+
+        if (!trendUnfavorable) return false; // Trend still favorable, keep position
+
+        // Confirm reversal: price has retraced from favorable extreme
+        double currentPrice = (dir == DIR_BUY) ?
+            SymbolInfoDouble(_Symbol, SYMBOL_BID) :  // Use BID for valuation
+            SymbolInfoDouble(_Symbol, SYMBOL_ASK);
+
+        double retraceDistance = 0;
+        if (dir == DIR_BUY) {
+            // BUY: retrace = higherPrice - currentPrice (falling from peak)
+            retraceDistance = state.higherPrice - currentPrice;
+        } else {
+            // SELL: retrace = currentPrice - lowerPrice (rising from bottom)
+            retraceDistance = currentPrice - state.lowerPrice;
+        }
+
+        // Require significant retracement (50% of rowPrice) to confirm reversal
+        double minRetracement = config.rowPrice * 0.5;
+        if (retraceDistance < minRetracement) return false;
+
+        // All conditions met: In profit, trend reversed, price retracing
+        // Close grid with profit to protect gains
+        PrintFormat("[INCUBATION-PROFIT-PROTECTION] %s grid: balance=%.2f (>%.2f min), trend REVERSED, retrace=%.5f (>%.5f)",
+                    (dir == DIR_BUY) ? "BUY" : "SELL",
+                    state.balance, minProfit, retraceDistance, minRetracement);
+        PrintFormat("[INCUBATION-PROFIT-PROTECTION] Closing entire grid to lock profit (%.2f) before reversal erases gains",
+                    state.balance);
+
+        m_executor.CloseAllPositions(dir, false, 0);
+        m_zoneManager.ResetZone(dir);
+
+        PrintFormat("[INCUBATION-PROFIT-PROTECTION] SUCCESS: Closed with profit %.2f instead of waiting for loss",
+                    state.balance);
+
+        return true; // Profit protected
     }
 
     //+------------------------------------------------------------------+

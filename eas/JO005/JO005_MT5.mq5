@@ -169,7 +169,12 @@ void OnTick() {
     UpdateGridMetricsZones(DIR_SELL, g_sellState, g_sellConfig);
     CalculateTargetProfits();
 
-    // Check incubation balance limits (close if losses exceed maxLooseTimes × targetProfit)
+    // INCUBATION PROTECTION (order matters: profit protection before loss limit)
+    // 1. First, try to protect profit if trend reversed (close with gains)
+    g_gridIncubation.CheckProfitProtection(DIR_BUY, g_buyState, g_buyConfig, g_trendData, MagicNumber);
+    g_gridIncubation.CheckProfitProtection(DIR_SELL, g_sellState, g_sellConfig, g_trendData, MagicNumber);
+
+    // 2. Then, check incubation balance limits (close if losses exceed maxLooseTimes × targetProfit)
     g_gridIncubation.CheckBalanceLimit(DIR_BUY, g_buyState, g_buyConfig, g_trendData, MagicNumber);
     g_gridIncubation.CheckBalanceLimit(DIR_SELL, g_sellState, g_sellConfig, g_trendData, MagicNumber);
 
