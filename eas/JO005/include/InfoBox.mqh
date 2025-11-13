@@ -61,6 +61,14 @@ public:
         ObjectSetString(0, m_labels[i++], OBJPROP_TEXT,
             StringFormat("MA: Fast=%.5f SuperFast=%.5f", trend.maFastPrice, trend.maSuperFastPrice));
 
+        // RSI info with interpretation
+        string rsiStatus = "NEUTRAL";
+        if (trend.rsiValue < 30) rsiStatus = "OVERSOLD";
+        else if (trend.rsiValue > 70) rsiStatus = "OVERBOUGHT";
+
+        ObjectSetString(0, m_labels[i++], OBJPROP_TEXT,
+            StringFormat("RSI(14): %.1f - %s", trend.rsiValue, rsiStatus));
+
         // Entry signals
         bool buySignal = (trend.maSuperFastPrice > trend.maFastPrice);
         bool sellSignal = (trend.maSuperFastPrice < trend.maFastPrice);

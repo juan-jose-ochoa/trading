@@ -12,11 +12,12 @@
 
 //+------------------------------------------------------------------+
 //| Grid Incubation Manager - Handles grids with < 3 positions      |
-//| Strategy: Allow max 1 downward position                         |
-//| When attempting to open 2nd downward (3rd total position):      |
-//| - If MA favorable: Close most losing, skip new downward         |
-//| - If no favorable trend: Close entire grid                      |
-//| Result: Maximum loss per attempt = 2X, not 3X (triangular)      |
+//| Strategy: Prevent triangular losses (1+2+3+...), keep linear    |
+//| Two protections:                                                 |
+//| 1. Max 1 downward position (prevents 3rd position)              |
+//| 2. Balance limit check (close most losing if > maxLooseTimes)   |
+//| Result: Maximum loss per attempt ≈ maxLooseTimes × targetProfit |
+//| Closing most losing position also prevents infinite loops       |
 //+------------------------------------------------------------------+
 class CGridIncubation {
 private:
@@ -59,19 +60,20 @@ private:
     }
 
     //+------------------------------------------------------------------+
-    //| Close most losing position (extreme downward)                    |
-    //| For BUY: closes LOWEST price position (most loss)                |
-    //| For SELL: closes HIGHEST price position (most loss)              |
-    //| Strategy: "Lift" the grid upward by removing worst position      |
+    //| Close most losing position (by profit/loss)                      |
+    //| Finds the position with the WORST profit (most negative)         |
+    //| Strategy: Limit loss to ~1 rowPrice per position (linear, not    |
+    //|           triangular). Closing the worst also prevents infinite  |
+    //|           loop by updating lowerPrice/higherPrice to current.    |
     //+------------------------------------------------------------------+
     void CloseMostLosingPosition(Direction dir, int magicNumber) {
         ENUM_POSITION_TYPE posType = (dir == DIR_BUY) ? POSITION_TYPE_BUY : POSITION_TYPE_SELL;
 
         ulong targetTicket = 0;
         double targetPrice = 0;
-        double worstProfit = DBL_MAX;
+        double worstProfit = 0;  // Start at 0, looking for most negative
 
-        // Find position at extreme downward (most losing)
+        // Find position with WORST profit (most negative = most losing)
         for (int i = PositionsTotal() - 1; i >= 0; i--) {
             if (PositionGetSymbol(i) != _Symbol) continue;
             if (PositionGetInteger(POSITION_MAGIC) != magicNumber) continue;
@@ -81,25 +83,17 @@ private:
                 double profit = PositionGetDouble(POSITION_PROFIT);
                 ulong ticket = PositionGetInteger(POSITION_TICKET);
 
-                // BUY: find LOWEST price (most downward, most loss)
-                // SELL: find HIGHEST price (most downward, most loss)
-                if (targetTicket == 0) {
+                // Find the position with most negative profit (worst loss)
+                if (targetTicket == 0 || profit < worstProfit) {
                     targetTicket = ticket;
                     targetPrice = openPrice;
                     worstProfit = profit;
-                } else {
-                    if ((dir == DIR_BUY && openPrice < targetPrice) ||
-                        (dir == DIR_SELL && openPrice > targetPrice)) {
-                        targetTicket = ticket;
-                        targetPrice = openPrice;
-                        worstProfit = profit;
-                    }
                 }
             }
         }
 
         if (targetTicket > 0) {
-            PrintFormat("[INCUBATION-LIFT] %s: Closing most losing position #%I64u at %.5f (profit=%.2f) to lift grid",
+            PrintFormat("[INCUBATION-LIFT] %s: Closing most losing position #%I64u at %.5f (profit=%.2f) to limit loss",
                         (dir == DIR_BUY) ? "BUY" : "SELL", targetTicket, targetPrice, worstProfit);
             m_executor.ClosePosition(targetTicket);
         } else {
@@ -186,24 +180,26 @@ public:
     }
 
     //+------------------------------------------------------------------+
-    //| Check balance limit in incubation (cut losses at -1X)           |
+    //| Check balance limit in incubation (configurable maxLooseTimes)  |
     //| Strategy: Linear losses, quadratic gains                         |
-    //| Called every tick to ensure losses don't exceed 1 rowPrice      |
+    //| Called every tick to ensure losses don't exceed mlt×targetProfit|
     //| Returns true if action taken, false otherwise                    |
     //+------------------------------------------------------------------+
-    bool CheckBalanceLimit(Direction dir, GridState &state, const TrendData &trend, int magicNumber) {
+    bool CheckBalanceLimit(Direction dir, GridState &state, const GridConfig &config, const TrendData &trend, int magicNumber) {
         // Only applies during incubation (positions < INCUBATION_THRESHOLD)
         if (state.positions >= INCUBATION_THRESHOLD) return false;
 
         // Need at least 2 positions for this scenario
         if (state.positions < 2) return false;
 
-        // Check if balance has reached -1X (equivalent to -1 rowPrice in loss)
-        // This ensures linear losses while allowing quadratic gains
-        if (state.balance <= -state.targetProfit) {
-            PrintFormat("[INCUBATION-BALANCE-LIMIT] %s grid: positions=%d, balance=%.2f <= -%.2f (loss limit reached)",
+        // Calculate loss threshold (configurable multiplier)
+        double lossThreshold = config.maxLooseTimes * state.targetProfit;
+
+        // Check if balance has reached -mlt×targetProfit
+        if (state.balance <= -lossThreshold) {
+            PrintFormat("[INCUBATION-BALANCE-LIMIT] %s grid: positions=%d, balance=%.2f <= -%.2f (%.1fX loss limit reached)",
                         (dir == DIR_BUY) ? "BUY" : "SELL",
-                        state.positions, state.balance, state.targetProfit);
+                        state.positions, state.balance, lossThreshold, config.maxLooseTimes);
 
             // Check if there's favorable trend
             bool hasFavorableTrend = false;
@@ -218,12 +214,13 @@ public:
                 // This maintains 1 position in incubation (type "a" scenario)
                 PrintFormat("[INCUBATION-BALANCE-LIMIT] Favorable trend - closing most losing position, keeping others");
                 CloseMostLosingPosition(dir, magicNumber);
-                PrintFormat("[INCUBATION-BALANCE-LIMIT] Result: %d position(s) remaining, linear loss limited to ~1X",
-                            state.positions - 1);
+                PrintFormat("[INCUBATION-BALANCE-LIMIT] Result: %d position(s) remaining, linear loss limited to ~%.1fX",
+                            state.positions - 1, config.maxLooseTimes);
             } else {
                 // No favorable trend, close entire grid
-                // Loss limited to ~1X total (since balance is at -1 targetProfit)
-                PrintFormat("[INCUBATION-BALANCE-LIMIT] No favorable trend - closing entire grid, loss limited to 1X");
+                // Loss limited to ~mlt×targetProfit
+                PrintFormat("[INCUBATION-BALANCE-LIMIT] No favorable trend - closing entire grid, loss limited to %.1fX",
+                            config.maxLooseTimes);
                 m_executor.CloseAllPositions(dir, false, 0);
                 m_zoneManager.ResetZone(dir);
             }

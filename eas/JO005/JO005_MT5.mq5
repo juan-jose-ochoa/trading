@@ -27,10 +27,12 @@ input ENUM_TIMEFRAMES                    MaTimeFrame = PERIOD_M30;
 input group "=== BUY GRID ==="
 input bool                                BuyEnabled = true;
 input double                           BuyRowPrice = 0.05;      // Grid spacing (MXN: 0.03, 0.05, etc.)
+input double                      BuyMaxLooseTimes = 1.0;       // Max loss multiplier (incubation only)
 
 input group "=== SELL GRID ==="
 input bool                               SellEnabled = true;
 input double                          SellRowPrice = 0.05;      // Grid spacing (MXN: 0.03, 0.05, etc.)
+input double                     SellMaxLooseTimes = 1.0;       // Max loss multiplier (incubation only)
 
 //+------------------------------------------------------------------+
 //| Global Variables                                                  |
@@ -64,12 +66,14 @@ int OnInit() {
 
     g_buyConfig.Init(
         BuyEnabled,
-        BuyRowPrice
+        BuyRowPrice,
+        BuyMaxLooseTimes
     );
 
     g_sellConfig.Init(
         SellEnabled,
-        SellRowPrice
+        SellRowPrice,
+        SellMaxLooseTimes
     );
 
     // Initialize states
@@ -97,18 +101,20 @@ int OnInit() {
     if (quoteCurrency == "") quoteCurrency = "quote";
 
     // Grid spacing configuration
-    PrintFormat("BUY Config: RowPrice=%.5f %s",
-                BuyRowPrice, quoteCurrency);
+    PrintFormat("BUY Config: RowPrice=%.5f %s, MaxLooseTimes=%.1f",
+                BuyRowPrice, quoteCurrency, BuyMaxLooseTimes);
     PrintFormat("  → Computed: TakeProfitPips=%.0f",
                 g_buyConfig.rowPrice / _Point);
-    PrintFormat("  → Incubation: Max 1 downward position");
+    PrintFormat("  → Incubation: Max 1 downward position, %.1fX loss limit",
+                BuyMaxLooseTimes);
     PrintFormat("  → Growth: Zone-based (AAA→AA→A+→CLOSE, no degradation allowed)");
 
-    PrintFormat("SELL Config: RowPrice=%.5f %s",
-                SellRowPrice, quoteCurrency);
+    PrintFormat("SELL Config: RowPrice=%.5f %s, MaxLooseTimes=%.1f",
+                SellRowPrice, quoteCurrency, SellMaxLooseTimes);
     PrintFormat("  → Computed: TakeProfitPips=%.0f",
                 g_sellConfig.rowPrice / _Point);
-    PrintFormat("  → Incubation: Max 1 downward position");
+    PrintFormat("  → Incubation: Max 1 downward position, %.1fX loss limit",
+                SellMaxLooseTimes);
     PrintFormat("  → Growth: Zone-based (AAA→AA→A+→CLOSE, no degradation allowed)");
 
     // Account & Symbol info
@@ -162,6 +168,10 @@ void OnTick() {
     UpdateGridMetricsZones(DIR_BUY, g_buyState, g_buyConfig);
     UpdateGridMetricsZones(DIR_SELL, g_sellState, g_sellConfig);
     CalculateTargetProfits();
+
+    // Check incubation balance limits (close if losses exceed maxLooseTimes × targetProfit)
+    g_gridIncubation.CheckBalanceLimit(DIR_BUY, g_buyState, g_buyConfig, g_trendData, MagicNumber);
+    g_gridIncubation.CheckBalanceLimit(DIR_SELL, g_sellState, g_sellConfig, g_trendData, MagicNumber);
 
     // Process zone-based strategy with CURRENT tick state (growth phase grids)
     g_gridGrowth.ProcessZones(DIR_BUY, g_buyState, g_buyConfig);
@@ -356,27 +366,32 @@ void CheckGridZones(Direction dir, GridState &state, const GridConfig &config, b
 }
 
 //+------------------------------------------------------------------+
-//| Update MA signals (fast and superfast only)                       |
+//| Update MA signals and RSI (for monitoring and analysis)          |
 //+------------------------------------------------------------------+
 void UpdateMASignals(TrendData &trend) {
     // MA handles for entry signals
     static int maFastHandle = INVALID_HANDLE;
     static int maSuperFastHandle = INVALID_HANDLE;
+    static int rsiHandle = INVALID_HANDLE;
 
     // Initialize handles on first run
     if (maFastHandle == INVALID_HANDLE) {
-        maFastHandle = iMA(_Symbol, MaTimeFrame, MaPeriodsFast, 0, MODE_SMA, PRICE_OPEN);
+        maFastHandle = iMA(_Symbol, MaTimeFrame, MaPeriodsFast, 0, MODE_SMMA, PRICE_CLOSE);
         maSuperFastHandle = iMA(_Symbol, MaTimeFrame, 2, 0, MODE_SMMA, PRICE_CLOSE);
+        rsiHandle = iRSI(_Symbol, MaTimeFrame, 14, PRICE_CLOSE);  // Standard RSI(14)
     }
 
     double maFastValues[];
     double maSuperFastValues[];
+    double rsiValues[];
 
     ArrayResize(maFastValues, 1);
     ArrayResize(maSuperFastValues, 1);
+    ArrayResize(rsiValues, 1);
 
     ArraySetAsSeries(maFastValues, true);
     ArraySetAsSeries(maSuperFastValues, true);
+    ArraySetAsSeries(rsiValues, true);
 
     // Get current values
     if (CopyBuffer(maFastHandle, 0, 0, 1, maFastValues) == 1) {
@@ -385,6 +400,10 @@ void UpdateMASignals(TrendData &trend) {
 
     if (CopyBuffer(maSuperFastHandle, 0, 0, 1, maSuperFastValues) == 1) {
         trend.maSuperFastPrice = maSuperFastValues[0];
+    }
+
+    if (CopyBuffer(rsiHandle, 0, 0, 1, rsiValues) == 1) {
+        trend.rsiValue = rsiValues[0];
     }
 }
 

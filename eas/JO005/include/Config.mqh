@@ -30,13 +30,16 @@ class GridConfig {
 public:
     bool              enabled;
     double            rowPrice;          // Grid spacing in currency units (e.g., 0.05 MXN)
+    double            maxLooseTimes;     // Max loss multiplier (incubation only, e.g., 1.0 = 1X targetProfit)
 
     void Init(
         bool _enabled,
-        double _rowPrice
+        double _rowPrice,
+        double _maxLooseTimes
     ) {
         enabled = _enabled;
         rowPrice = _rowPrice;
+        maxLooseTimes = _maxLooseTimes;
     }
 };
 
@@ -84,10 +87,12 @@ class TrendData {
 public:
     double            maFastPrice;
     double            maSuperFastPrice;
+    double            rsiValue;          // RSI for monitoring/analysis
 
     void Reset() {
         maFastPrice = 0;
         maSuperFastPrice = 0;
+        rsiValue = 0;
     }
 };
 
